@@ -4,6 +4,7 @@ import type {
     FilterValue,
     Json,
 } from "@wtroiano/chart-builder-sdk";
+import { defaultTranslations } from "./translations";
 import type { FilterPatch } from "./coordinator";
 
 export function ChartFilters({
@@ -13,6 +14,7 @@ export function ChartFilters({
     state,
     errors = {},
     pending,
+    messages = defaultTranslations,
     onApply,
     onReset,
 }: {
@@ -22,6 +24,16 @@ export function ChartFilters({
     state: Record<string, Json | FilterValue>;
     errors?: Record<string, string[]>;
     pending: boolean;
+    messages?: Pick<
+        typeof defaultTranslations,
+        | "from"
+        | "until"
+        | "all"
+        | "apply"
+        | "applyChanges"
+        | "reset"
+        | "filtersLabel"
+    >;
     onApply: (patch: FilterPatch) => void;
     onReset: () => void;
 }) {
@@ -94,7 +106,7 @@ export function ChartFilters({
     return (
         <form
             className="cb-filters"
-            aria-label={name + " filters"}
+            aria-label={messages.filtersLabel(name)}
             onSubmit={(event) => {
                 event.preventDefault();
                 onApply(draft);
@@ -104,8 +116,8 @@ export function ChartFilters({
                 filter.kind === "date-range" ? (
                     <fieldset key={filter.key}>
                         <legend>{filter.label}</legend>
-                        {field(filter.fromKey, "From")}
-                        {field(filter.untilKey, "Until")}
+                        {field(filter.fromKey, messages.from)}
+                        {field(filter.untilKey, messages.until)}
                     </fieldset>
                 ) : (
                     <label key={filter.key} className="cb-field">
@@ -131,7 +143,7 @@ export function ChartFilters({
                         >
                             {filter.clearable &&
                                 filter.kind !== "multiselect" && (
-                                    <option value="">All</option>
+                                    <option value="">{messages.all}</option>
                                 )}
                             {filter.options.map((option) => (
                                 <option key={option.value} value={option.value}>
@@ -147,9 +159,11 @@ export function ChartFilters({
                     </label>
                 ),
             )}
-            <button type="submit">{pending ? "Apply changes" : "Apply"}</button>
+            <button type="submit">
+                {pending ? messages.applyChanges : messages.apply}
+            </button>
             <button type="button" onClick={onReset}>
-                Reset
+                {messages.reset}
             </button>
         </form>
     );

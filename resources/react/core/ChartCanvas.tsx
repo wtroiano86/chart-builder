@@ -23,8 +23,16 @@ import {
     resolveChartExtension,
 } from "./registry";
 
+import { defaultTranslations } from "./translations";
+
+type LoadingMessages = Pick<
+    typeof defaultTranslations,
+    "loading" | "loadingLabel"
+>;
+
 export interface ChartCanvasProps {
     chart: ChartPayload;
+    loadingMessages?: LoadingMessages;
     onEvent?: (event: ChartEvent) => void;
     onError?: (error: ChartError) => void;
     onReady?: (handle: ChartAdapterHandle | null) => void;
@@ -52,6 +60,7 @@ class AdapterBoundary extends ReactComponent<
 
 export function ChartCanvas({
     chart,
+    loadingMessages,
     onEvent,
     onError,
     onReady,
@@ -262,20 +271,29 @@ export function ChartCanvas({
                     />
                 </AdapterBoundary>
             ) : (
-                <ChartSkeleton height={chart.appearance.height} />
+                <ChartSkeleton
+                    height={chart.appearance.height}
+                    messages={loadingMessages}
+                />
             )}
         </div>
     );
 }
-export function ChartSkeleton({ height = 320 }: { height?: number }) {
+export function ChartSkeleton({
+    height = 320,
+    messages = defaultTranslations,
+}: {
+    height?: number;
+    messages?: LoadingMessages;
+}) {
     return (
         <div
             className="cb-skeleton"
             role="status"
             style={{ height }}
-            aria-label="Loading chart"
+            aria-label={messages.loadingLabel}
         >
-            Loading chart…
+            {messages.loading}
         </div>
     );
 }

@@ -36,7 +36,7 @@ cpSync(
 writeFileSync(
     resolve(consumer, "resources/js/app.tsx"),
     `import { createRoot } from "react-dom/client";
-import { Chart, registerChartAdapter } from "./vendor/chart-builder";
+import { Chart, registerChartAdapter, type ChartTranslations } from "./vendor/chart-builder";
 import { createShadcnAdapter } from "./vendor/chart-builder/adapters/shadcn";
 import shadcnResult from "./shadcn-result.json";
 registerChartAdapter("shadcn", createShadcnAdapter(() => import("./shadcn-ui")));
@@ -44,7 +44,15 @@ import { assertChartResult } from "@wtroiano/chart-builder-sdk";
 import result from "./chart-result.json";
 assertChartResult(result);
 assertChartResult(shadcnResult);
-createRoot(document.getElementById("app")!).render(<Chart name="SmokeRevenueChart" propName="shadcnChart" result={shadcnResult} />);
+if (result.status !== "ready") throw new Error("Expected a ready ECharts fixture.");
+const translations: ChartTranslations = {
+    downloadCsv: "Descargar CSV",
+    download: (format) => "Guardar " + format.toUpperCase(),
+};
+createRoot(document.getElementById("app")!).render(<>
+    <Chart name="echartsSmoke" propName="chart" result={{ ...result, name: "echartsSmoke", chart: { ...result.chart, name: "echartsSmoke" } }} translations={translations} />
+    <Chart name={shadcnResult.name} propName="shadcnChart" result={shadcnResult} translations={translations} />
+</>);
 `,
 );
 writeFileSync(

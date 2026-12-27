@@ -325,3 +325,18 @@ for (const name of [
         expect(scaled.width).toBeGreaterThan(400);
         expect(scaled.pixel).toEqual([255, 0, 0, 255]);
     });
+
+test("shares the localized Chart API with the shadcn adapter", async ({
+    page,
+}) => {
+    await page.goto("/shadcn?localized");
+    const line = page.getByRole("region", { name: "line", exact: true });
+    await expect(line.locator("svg.recharts-surface")).toBeVisible();
+    await line.getByText("Ver datos").click();
+    await expect(
+        line.getByRole("columnheader", { name: "Links" }),
+    ).toBeVisible();
+    const download = page.waitForEvent("download");
+    await line.getByRole("button", { name: "Guardar SVG" }).click();
+    expect((await download).suggestedFilename()).toBe("line.svg");
+});

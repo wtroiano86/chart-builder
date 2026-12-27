@@ -1,10 +1,11 @@
 import { createInertiaApp, Link } from "@inertiajs/react";
 import { createRoot } from "react-dom/client";
-import { StrictMode } from "react";
+import { StrictMode, useState } from "react";
 import {
     Chart,
     registerChartAdapter,
     registerChartExtension,
+    type ChartTranslations,
 } from "../../resources/react";
 import { createShadcnAdapter } from "../../resources/react/adapters/shadcn";
 import { fixtureAdapter } from "@wtroiano/chart-builder-fixture";
@@ -74,6 +75,16 @@ registerChartExtension("geography", "example-map", {
     ],
 });
 
+const spanish: ChartTranslations = {
+    filtersLabel: (name) => "Filtros de " + name,
+    apply: "Aplicar",
+    downloadCsv: "Descargar CSV",
+    download: (format) => "Guardar " + format.toUpperCase(),
+    viewData: "Ver datos",
+    links: "Enlaces",
+    openLink: (value) => `Abrir ${value}`,
+};
+
 function Dashboard({
     revenueChart,
     ordersChart,
@@ -81,6 +92,7 @@ function Dashboard({
     revenueChart?: ChartResult;
     ordersChart?: ChartResult;
 }) {
+    const [localized, setLocalized] = useState(false);
     return (
         <main
             style={{ maxWidth: 1100, margin: "32px auto", padding: "0 16px" }}
@@ -93,12 +105,16 @@ function Dashboard({
                 <Link href="/charts?orders[page]=2" preserveState>
                     Table page 2
                 </Link>
+                <button type="button" onClick={() => setLocalized(!localized)}>
+                    Switch chart language
+                </button>
             </nav>
             <div style={{ display: "grid", gap: 24 }}>
                 <Chart
                     name="revenue"
                     result={revenueChart}
                     propName="revenueChart"
+                    translations={localized ? spanish : undefined}
                 />
                 <Chart
                     name="orders"

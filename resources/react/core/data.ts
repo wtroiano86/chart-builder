@@ -6,6 +6,18 @@ import {
     type Scalar,
 } from "@wtroiano/chart-builder-sdk";
 
+import { defaultTranslations } from "./translations";
+
+type TableLabels = Pick<
+    typeof defaultTranslations,
+    | "tableId"
+    | "tableLabel"
+    | "tableValue"
+    | "tableSource"
+    | "tableTarget"
+    | "tableParent"
+>;
+
 export interface DataRow {
     datum: DatumRef;
     values: Scalar[];
@@ -16,12 +28,19 @@ export interface DataTable {
     rows: DataRow[];
 }
 
-export function dataTables(chart: ChartPayload): DataTable[] {
+export function dataTables(
+    chart: ChartPayload,
+    labels: TableLabels = defaultTranslations,
+): DataTable[] {
     return Object.entries(chart.datasets).flatMap(([id, dataset]) =>
-        table(id, dataset),
+        table(id, dataset, labels),
     );
 }
-function table(id: string, dataset: DatasetPayload): DataTable[] {
+function table(
+    id: string,
+    dataset: DatasetPayload,
+    labels: TableLabels,
+): DataTable[] {
     if (dataset.kind === "rows" || dataset.kind === "series") {
         const data = dataset.kind === "series" ? dataset.projection : dataset;
         return [
@@ -47,7 +66,7 @@ function table(id: string, dataset: DatasetPayload): DataTable[] {
         return [
             {
                 id: id + ":nodes",
-                headers: ["ID", "Label", "Value"],
+                headers: [labels.tableId, labels.tableLabel, labels.tableValue],
                 rows: dataset.nodes.map((node) => ({
                     datum: { datasetId: id, kind: "node", id: node.id },
                     values: [node.id, node.label, node.value],
@@ -55,7 +74,12 @@ function table(id: string, dataset: DatasetPayload): DataTable[] {
             },
             {
                 id: id + ":links",
-                headers: ["ID", "Source", "Target", "Value"],
+                headers: [
+                    labels.tableId,
+                    labels.tableSource,
+                    labels.tableTarget,
+                    labels.tableValue,
+                ],
                 rows: dataset.links.map((link) => ({
                     datum: { datasetId: id, kind: "link", id: link.id },
                     values: [link.id, link.source, link.target, link.value],
@@ -74,7 +98,18 @@ function table(id: string, dataset: DatasetPayload): DataTable[] {
         }
     };
     walk(dataset.roots, null);
-    return [{ id, headers: ["ID", "Parent", "Label", "Value"], rows }];
+    return [
+        {
+            id,
+            headers: [
+                labels.tableId,
+                labels.tableParent,
+                labels.tableLabel,
+                labels.tableValue,
+            ],
+            rows,
+        },
+    ];
 }
 export function chartCsv(chart: ChartPayload): string {
     return dataTables(chart)

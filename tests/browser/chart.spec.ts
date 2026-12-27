@@ -162,3 +162,39 @@ test("supports keyboard controls, narrow layouts and accessible data", async ({
         ),
     ).toBe(true);
 });
+
+test("switches the ECharts catalog without requesting data or losing an edit", async ({
+    page,
+}) => {
+    await page.goto("/charts");
+    const revenue = page.getByRole("region", { name: "Revenue", exact: true });
+    await expect(revenue.locator("svg")).toBeVisible();
+    const visits: string[] = [];
+    page.on("request", (request) => {
+        if (request.headers()["x-inertia"]) visits.push(request.url());
+    });
+    const interval = revenue.getByRole("combobox", { name: "Interval" });
+    await interval.selectOption("year");
+    await page.getByRole("button", { name: "Switch chart language" }).click();
+    await expect(
+        revenue.getByRole("form", { name: "Filtros de Revenue" }),
+    ).toBeVisible();
+    await expect(interval).toHaveValue("year");
+    await expect(
+        revenue.getByRole("button", { name: "Aplicar" }),
+    ).toBeVisible();
+    await expect(
+        revenue.getByRole("button", { name: "Descargar CSV" }),
+    ).toBeVisible();
+    await expect(
+        revenue.getByRole("button", { name: "Guardar SVG" }),
+    ).toBeVisible();
+    await revenue.getByText("Ver datos").click();
+    await expect(
+        revenue.getByRole("columnheader", { name: "Enlaces" }),
+    ).toBeVisible();
+    await expect(
+        revenue.getByRole("link", { name: "Abrir Jan" }),
+    ).toHaveAttribute("href", "/charts?selected=jan");
+    expect(visits).toEqual([]);
+});
