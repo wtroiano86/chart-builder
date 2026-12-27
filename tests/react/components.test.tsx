@@ -16,7 +16,7 @@ import {
 import fixture from "./fixtures/revenue.json";
 import { fixtureManifest } from "../adapters/fixture/src";
 import { ChartCanvas } from "../../resources/react/core/ChartCanvas";
-import { Chart } from "../../resources/react/core/Chart";
+import { Chart, chartCsv, type ChartTranslations } from "../../resources/react";
 import { ChartFilters } from "../../resources/react/core/Filters";
 import { ChartCoordinator } from "../../resources/react/core/coordinator";
 import { registerChartAdapter } from "../../resources/react/core/registry";
@@ -60,7 +60,7 @@ registerChartAdapter("lifecycle", {
     validate: () => [],
     load: loader,
 });
-const ready = () => {
+const ready = (): Extract<ChartResult, { status: "ready" }> => {
     assertChartResult(fixture);
     if (fixture.status !== "ready") throw new Error("fixture");
     const result = structuredClone(fixture);
@@ -290,3 +290,250 @@ it("compiles each gallery dataset and applies shared formats without overriding 
     }>;
     expect(series[0].tooltip.valueFormatter(1234.5)).toBe("$1,234.50");
 });
+
+it.each([true, false])(
+    "localizes previous data with populated filters: %s and keeps in-flight edits across catalogs",
+    async (populated) => {
+        const width = vi
+            .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+            .mockReturnValue({ width: 640, height: 320 } as DOMRect);
+        try {
+            const baseline = mounts.mock.calls.length;
+            const result = ready();
+            result.chart.state = populated ? { region: "North" } : {};
+            result.chart.filters = [
+                {
+                    kind: "select",
+                    key: "region",
+                    label: "Region",
+                    clearable: true,
+                    options: [{ value: "North", label: "North" }],
+                },
+                {
+                    kind: "date-range",
+                    key: "range",
+                    label: "Period",
+                    fromKey: "from",
+                    untilKey: "until",
+                    clearable: false,
+                },
+            ];
+            const transport =
+                vi.fn<import("../../resources/react").ChartTransport>();
+            const coordinator = new ChartCoordinator("/", transport);
+            const messages: ChartTranslations = {
+                from: "Desde",
+                until: "Hasta",
+                all: "Todas",
+                apply: "Aplicar",
+                applyChanges: "Aplicar cambios",
+                reset: "Restablecer",
+                filtersLabel: (name) => "Filtros de " + name,
+                defaults: "valores iniciales",
+                previousData: ({ pending, appliedFilters, defaults }) =>
+                    `${appliedFilters.region ?? defaults} · ${pending ? "Actualizando" : "Datos anteriores"}`,
+                retry: "Reintentar",
+            };
+            const props = { name: "revenue", propName: "chart", coordinator };
+            const view = render(<Chart {...props} result={result} />);
+            const renderer = await screen.findByRole("button", {
+                name: "Renderer snapshot-fixture",
+            });
+            fireEvent.change(screen.getByLabelText("From"), {
+                target: { value: "2026-02-01" },
+            });
+            view.rerender(
+                <Chart {...props} result={result} translations={messages} />,
+            );
+            expect(
+                screen.getByRole("form", { name: "Filtros de Revenue" }),
+            ).toBeVisible();
+            expect(
+                screen.getByRole("option", { name: "Todas" }),
+            ).toBeInTheDocument();
+            expect(screen.getByRole("option", { name: "North" })).toHaveValue(
+                "North",
+            );
+            expect(screen.getByLabelText("Desde")).toHaveValue("2026-02-01");
+            expect(screen.getByLabelText("Hasta")).toBeVisible();
+            expect(
+                screen.getByRole("button", { name: "Restablecer" }),
+            ).toBeVisible();
+            expect(
+                screen.getByRole("button", { name: "Download CSV" }),
+            ).toBeVisible();
+            expect(transport).not.toHaveBeenCalled();
+
+            fireEvent.click(screen.getByRole("button", { name: "Aplicar" }));
+            await waitFor(() => expect(transport).toHaveBeenCalledTimes(1));
+            const [request] = transport.mock.calls[0];
+            expect(
+                new URL(request.url, "http://localhost").searchParams.get(
+                    "charts[revenue][from]",
+                ),
+            ).toBe("2026-02-01");
+            const applied = populated ? "North" : "valores iniciales";
+            expect(screen.getByRole("status")).toHaveTextContent(
+                `${applied} · Actualizando`,
+            );
+            expect(
+                screen.getByRole("button", { name: "Aplicar cambios" }),
+            ).toBeVisible();
+
+            fireEvent.change(screen.getByLabelText("Desde"), {
+                target: { value: "2026-03-01" },
+            });
+            view.rerender(
+                <Chart
+                    {...props}
+                    result={result}
+                    translations={{ ...messages, from: "Inicio" }}
+                />,
+            );
+            expect(screen.getByLabelText("Inicio")).toHaveValue("2026-03-01");
+            expect(
+                screen.getByRole("button", {
+                    name: "Renderer snapshot-fixture",
+                }),
+            ).toBe(renderer);
+            expect(mounts.mock.calls.length - baseline).toBe(1);
+            expect(transport).toHaveBeenCalledTimes(1);
+
+            act(() => {
+                request.failure("Service indisponible");
+                request.finish();
+            });
+            expect(screen.getByRole("status")).toHaveTextContent(
+                `${applied} · Datos anteriores`,
+            );
+            expect(screen.getByRole("alert")).toHaveTextContent(
+                "Service indisponible",
+            );
+            fireEvent.click(screen.getByRole("button", { name: "Reintentar" }));
+            await waitFor(() => expect(transport).toHaveBeenCalledTimes(2));
+        } finally {
+            width.mockRestore();
+        }
+    },
+);
+
+it("localizes both loading placeholders, empty data and denial while preserving custom slots", () => {
+    const props = {
+        name: "revenue",
+        propName: "chart",
+        coordinator: new ChartCoordinator("/", vi.fn()),
+        translations: {
+            loading: "Cargando datos…",
+            loadingLabel: "Cargando gráfico",
+            empty: "Sin resultados",
+            denied: "Acceso denegado",
+            retry: "Reintentar",
+        } satisfies ChartTranslations,
+        toolbar: <button>Acción propia</button>,
+    };
+    const view = render(<Chart {...props} />);
+    expect(
+        screen.getByRole("status", { name: "Cargando gráfico" }),
+    ).toHaveTextContent("Cargando datos…");
+    view.rerender(<Chart {...props} loadingState={<p>Carga propia</p>} />);
+    expect(screen.getByText("Carga propia")).toBeVisible();
+    expect(
+        screen.queryByRole("status", { name: "Cargando gráfico" }),
+    ).toBeNull();
+
+    const result = ready();
+    view.rerender(<Chart {...props} result={result} />);
+    expect(
+        screen.getByRole("status", { name: "Cargando gráfico" }),
+    ).toHaveTextContent("Cargando datos…");
+
+    const empty = structuredClone(result);
+    const dataset = empty.chart.datasets.default;
+    if (dataset.kind !== "rows") throw new Error("Expected row fixture");
+    dataset.rows = [];
+    view.rerender(<Chart {...props} result={empty} />);
+    expect(screen.getByRole("status")).toHaveTextContent("Sin resultados");
+    view.rerender(
+        <Chart {...props} result={empty} emptyState={<p>Vacío propio</p>} />,
+    );
+    expect(screen.getByText("Vacío propio")).toBeVisible();
+    expect(screen.queryByText("Sin resultados")).toBeNull();
+
+    const { schemaVersion, name, contextKey, requestId } = result;
+    const error: ChartResult = {
+        schemaVersion,
+        name,
+        contextKey,
+        requestId,
+        status: "error",
+        error: {
+            code: "transport",
+            message: "Texto del servidor",
+            retryable: true,
+            referenceId: null,
+        },
+    };
+    view.rerender(
+        <Chart
+            {...props}
+            result={error}
+            errorState={(error) => <p>Error propio · {error.message}</p>}
+        />,
+    );
+    expect(screen.getByText("Error propio · Texto del servidor")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Reintentar" })).toBeNull();
+
+    view.rerender(
+        <Chart
+            {...props}
+            result={{
+                schemaVersion,
+                name,
+                contextKey,
+                requestId,
+                status: "denied",
+                reason: "forbidden",
+            }}
+        />,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Acceso denegado");
+    expect(screen.getByRole("button", { name: "Acción propia" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Download CSV" })).toBeNull();
+    expect(screen.queryByText("View chart data")).toBeNull();
+});
+
+it.each([
+    ["graph", '"ID","Source","Target","Value"', "Origen"],
+    ["tree", '"ID","Parent","Label","Value"', "Superior"],
+])(
+    "localizes the %s table headings independently of CSV headers",
+    (name, csvHeader, heading) => {
+        const chart = galleryCharts().find((chart) => chart.name === name);
+        if (!chart) throw new Error("Expected gallery chart " + name);
+        const result: ChartResult = {
+            schemaVersion: 1,
+            status: "ready",
+            name: chart.name,
+            contextKey: "localization",
+            requestId: null,
+            chart,
+        };
+        render(
+            <Chart
+                name={name}
+                propName="chart"
+                result={result}
+                coordinator={new ChartCoordinator("/", () => {})}
+                translations={{
+                    tableSource: "Origen",
+                    tableParent: "Superior",
+                }}
+            />,
+        );
+        fireEvent.click(screen.getByText("View chart data"));
+        expect(
+            screen.getByRole("columnheader", { name: heading }),
+        ).toBeVisible();
+        expect(chartCsv(chart).split("\r\n")).toContain(csvHeader);
+    },
+);

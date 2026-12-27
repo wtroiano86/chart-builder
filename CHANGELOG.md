@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Add typed, optional translations for shared React chart controls, status messages, accessible names and the data table with ECharts and shadcn.
+
 ## 0.1.1 — 2026-10-30
 
 - Add the optional shadcn/Recharts 3 adapter with lazy application components, line/area/bar/pie presets, stable point events and a separate publish tag.

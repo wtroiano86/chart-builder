@@ -21,6 +21,7 @@ import { chartCsv, dataTables, download } from "./data";
 import { getChartCoordinator, registerChartProp } from "./inertia";
 import { getChartAdapter, resolveChartExtension } from "./registry";
 import type { ChartCoordinator } from "./coordinator";
+import { defaultTranslations, type ChartTranslations } from "./translations";
 
 export interface ChartProps {
     name: string;
@@ -29,6 +30,7 @@ export interface ChartProps {
     reloadProps?: string[];
     pollInterval?: number;
     coordinator?: ChartCoordinator;
+    translations?: ChartTranslations;
     toolbar?: ReactNode;
     emptyState?: ReactNode;
     loadingState?: ReactNode;
@@ -47,6 +49,7 @@ export function Chart({
     reloadProps = [],
     pollInterval,
     coordinator: supplied,
+    translations,
     toolbar,
     emptyState,
     loadingState,
@@ -55,6 +58,16 @@ export function Chart({
     onError,
     onReady,
 }: ChartProps) {
+    const messages = translations
+        ? {
+              ...defaultTranslations,
+              ...Object.fromEntries(
+                  Object.entries(translations).filter(
+                      ([, value]) => value !== undefined,
+                  ),
+              ),
+          }
+        : defaultTranslations;
     const titleId = useId();
     const [coordinator] = useState(() => supplied ?? getChartCoordinator());
     const request = useSyncExternalStore(
@@ -76,7 +89,11 @@ export function Chart({
         }
     });
     const [outcome, setOutcome] = useState<ChartResult | undefined>(result);
-    const [renderError, setRenderError] = useState<ChartError | null>(null);
+    const [renderFailure, setRenderFailure] = useState<{
+        error: ChartError;
+        exportFallback?: boolean;
+    } | null>(null);
+    const renderError = renderFailure?.error ?? null;
     const [handle, setHandle] = useState<ChartAdapterHandle | null>(null);
     useEffect(() => registerChartProp(name, propName), [name, propName]);
     useEffect(() => {
@@ -108,7 +125,7 @@ export function Chart({
             setOutcome(result);
             if (result.status === "ready") {
                 setReady(result);
-                setRenderError(null);
+                setRenderFailure(null);
             } else if (
                 result.status === "denied" ||
                 (result.status === "error" && !result.error.retryable)
@@ -119,14 +136,16 @@ export function Chart({
         } catch (error) {
             setReady(null);
             setHandle(null);
-            setRenderError({
-                code: "configuration",
-                message:
-                    error instanceof Error
-                        ? error.message
-                        : "Invalid chart result.",
-                retryable: false,
-                referenceId: null,
+            setRenderFailure({
+                error: {
+                    code: "configuration",
+                    message:
+                        error instanceof Error
+                            ? error.message
+                            : "Invalid chart result.",
+                    retryable: false,
+                    referenceId: null,
+                },
             });
         }
     }, [result, name]);
@@ -176,19 +195,17 @@ export function Chart({
         };
     }, [chart]);
     const pending = request.pending || (!outcome && !error);
-    const stale =
-        !!chart &&
-        (request.pending || !!error || outcome?.status === "invalid");
+    const stale = request.pending || !!error || outcome?.status === "invalid";
     const definitions =
         outcome?.status === "invalid"
             ? outcome.filters
             : (chart?.filters ?? []);
     const state =
         outcome?.status === "invalid" ? outcome.input : (chart?.state ?? {});
-    const tables = chart ? dataTables(chart) : [];
+    const tables = chart ? dataTables(chart, messages) : [];
     const hasData = tables.some((table) => table.rows.length > 0);
     const retry = () => {
-        setRenderError(null);
+        setRenderFailure(null);
         coordinator.retry(name, propName, reloadProps);
     };
     const event = (event: ChartEvent) => {
@@ -252,7 +269,7 @@ export function Chart({
                                 )
                             }
                         >
-                            Download CSV
+                            {messages.downloadCsv}
                         </button>
                     )}
                     {exports.map((format) => (
@@ -272,19 +289,24 @@ export function Chart({
                                     })
                                     .catch((error: unknown) => {
                                         if (exportChart.current === chart)
-                                            setRenderError({
-                                                code: "render_failed",
-                                                message:
+                                            setRenderFailure({
+                                                error: {
+                                                    code: "render_failed",
+                                                    message:
+                                                        error instanceof Error
+                                                            ? error.message
+                                                            : defaultTranslations.exportFailed,
+                                                    retryable: true,
+                                                    referenceId: null,
+                                                },
+                                                exportFallback: !(
                                                     error instanceof Error
-                                                        ? error.message
-                                                        : "Export failed.",
-                                                retryable: true,
-                                                referenceId: null,
+                                                ),
                                             });
                                     });
                             }}
                         >
-                            Download {format.toUpperCase()}
+                            {messages.download(format)}
                         </button>
                     ))}
                 </div>
@@ -301,6 +323,7 @@ export function Chart({
                             : undefined
                     }
                     pending={pending}
+                    messages={messages}
                     onApply={(patch) =>
                         coordinator.update(name, propName, patch, reloadProps)
                     }
@@ -310,7 +333,7 @@ export function Chart({
                 />
             )}
             {denied ? (
-                <p role="status">Access to this chart is not available.</p>
+                <p role="status">{messages.denied}</p>
             ) : (
                 <>
                     {error &&
@@ -318,26 +341,25 @@ export function Chart({
                             errorState(error)
                         ) : (
                             <div className="cb-error" role="alert">
-                                <span>{error.message}</span>
+                                <span>
+                                    {renderFailure?.exportFallback
+                                        ? messages.exportFailed
+                                        : error.message}
+                                </span>
                                 {error.retryable && (
                                     <button type="button" onClick={retry}>
-                                        Retry
+                                        {messages.retry}
                                     </button>
                                 )}
                             </div>
                         ))}
-                    {stale && (
+                    {chart && stale && (
                         <p className="cb-status" role="status">
-                            Showing previous data
-                            {request.pending ? " while updating" : ""}. Applied
-                            filters:{" "}
-                            {Object.entries(chart!.state)
-                                .map(
-                                    ([key, value]) =>
-                                        key + ": " + String(value),
-                                )
-                                .join(", ") || "defaults"}
-                            .
+                            {messages.previousData({
+                                pending: request.pending,
+                                appliedFilters: chart.state,
+                                defaults: messages.defaults,
+                            })}
                         </p>
                     )}
                     {chart ? (
@@ -345,8 +367,9 @@ export function Chart({
                             <ChartCanvas
                                 key={ready?.contextKey}
                                 chart={chart}
+                                loadingMessages={messages}
                                 onEvent={event}
-                                onError={setRenderError}
+                                onError={(error) => setRenderFailure({ error })}
                                 onReady={(value) => {
                                     setHandle(value);
                                     onReady?.(value);
@@ -354,17 +377,15 @@ export function Chart({
                             />
                         ) : (
                             (emptyState ?? (
-                                <p role="status">
-                                    No data for the selected filters.
-                                </p>
+                                <p role="status">{messages.empty}</p>
                             ))
                         )
                     ) : pending ? (
-                        (loadingState ?? <ChartSkeleton />)
+                        (loadingState ?? <ChartSkeleton messages={messages} />)
                     ) : null}
                     {chart && (
                         <details className="cb-data">
-                            <summary>View chart data</summary>
+                            <summary>{messages.viewData}</summary>
                             {tables.map((table) => (
                                 <div className="cb-table-scroll" key={table.id}>
                                     <table>
@@ -381,7 +402,9 @@ export function Chart({
                                                         </th>
                                                     ),
                                                 )}
-                                                <th scope="col">Links</th>
+                                                <th scope="col">
+                                                    {messages.links}
+                                                </th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -435,11 +458,10 @@ export function Chart({
                                                                         }
                                                                         rel="noopener noreferrer"
                                                                     >
-                                                                        Open{" "}
-                                                                        {
+                                                                        {messages.openLink(
                                                                             row
-                                                                                .values[0]
-                                                                        }
+                                                                                .values[0],
+                                                                        )}
                                                                     </a>
                                                                 ),
                                                             )}

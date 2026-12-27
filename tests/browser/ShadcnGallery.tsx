@@ -1,7 +1,12 @@
 import { useState } from "react";
-import { Chart } from "../../resources/react/core";
+import { Chart, type ChartTranslations } from "../../resources/react/core";
 import { shadcnCharts } from "../adapters/shadcn/charts";
 import "./shadcn.css";
+
+const spanish: ChartTranslations = {
+    download: (format) => "Guardar " + format.toUpperCase(),
+    viewData: "Ver datos",
+};
 
 const descriptions: Record<string, string> = {
     line: "Monthly revenue · January–June 2026",
@@ -59,6 +64,9 @@ const charts = shadcnCharts().map((chart) => {
 });
 
 export function ShadcnGallery() {
+    const localized = new URLSearchParams(window.location.search).has(
+        "localized",
+    );
     const [theme, setTheme] = useState<"light" | "dark">("light");
     const [filtered, setFiltered] = useState(false);
     const [denied, setDenied] = useState(false);
@@ -139,6 +147,7 @@ export function ShadcnGallery() {
                                 key={chart.name}
                                 name={chart.name}
                                 propName={chart.name + "Chart"}
+                                translations={localized ? spanish : undefined}
                                 result={{
                                     schemaVersion: 1,
                                     name: chart.name,

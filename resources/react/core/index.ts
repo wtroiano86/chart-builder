@@ -1,4 +1,5 @@
 export { Chart, ChartPage, type ChartProps } from "./Chart";
+export type { ChartTranslations, PreviousDataMessage } from "./translations";
 export {
     ChartCanvas,
     ChartSkeleton,

@@ -5,7 +5,7 @@ import type {
     ChartResult,
     ChartAdapterHandle,
 } from "@wtroiano/chart-builder-sdk";
-import { Chart } from "../../resources/react/core/Chart";
+import { Chart, type ChartTranslations } from "../../resources/react/core";
 import { ChartCoordinator } from "../../resources/react/core/coordinator";
 import { registerChartAdapter } from "../../resources/react/core/registry";
 import { createShadcnAdapter } from "../../resources/react/adapters/shadcn";
@@ -144,4 +144,44 @@ it("downloads a completed current export and reports a current export failure", 
     expect(click).toHaveBeenCalledTimes(1);
     await act(async () => fireEvent.click(button));
     expect(await view.findByRole("alert")).toHaveTextContent("Encoding failed");
+});
+
+it("uses the current catalog for the fallback of an in-flight image export", async () => {
+    let reject!: (reason: unknown) => void;
+    exportImage.mockReturnValueOnce(
+        new Promise((_, fail) => {
+            reject = fail;
+        }),
+    );
+    const props = {
+        name: "line",
+        propName: "chart",
+        result: {
+            schemaVersion: 1,
+            name: "line",
+            contextKey: "scope",
+            requestId: null,
+            status: "ready",
+            chart: shadcnCharts()[0],
+        } satisfies ChartResult,
+        coordinator: new ChartCoordinator("/", () => {}),
+    };
+    const translations: ChartTranslations = {
+        download: (format) => `Guardar (${format})`,
+        exportFailed: "No se pudo exportar.",
+    };
+    const view = render(<Chart {...props} />);
+    fireEvent.click(await view.findByRole("button", { name: "Download PNG" }));
+    view.rerender(<Chart {...props} translations={translations} />);
+    expect(view.getByRole("button", { name: "Guardar (png)" })).toBeVisible();
+    await act(async () => reject("unstructured adapter error"));
+    expect(view.getByRole("alert")).toHaveTextContent("No se pudo exportar.");
+    view.rerender(
+        <Chart
+            {...props}
+            translations={{ ...translations, exportFailed: undefined }}
+        />,
+    );
+    expect(view.getByRole("alert")).toHaveTextContent("Export failed.");
+    expect(view.getByRole("button", { name: "Guardar (png)" })).toBeVisible();
 });
